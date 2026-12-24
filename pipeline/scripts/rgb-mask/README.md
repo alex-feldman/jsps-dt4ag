@@ -43,6 +43,7 @@ Failures are counted, listed, summarised, and fatal by default:
 | Mask file not found | `missing mask` | `1` |
 | Image and mask differ in size | `size mismatch` | `1` |
 | File is not `.jpg`/`.jpeg`/`.png` | `unsupported ext` | `1` |
+| Two images give one output name (`a.jpg`, `a.jpeg`); the first is kept | `same output name` | `1` |
 | Zero images processed | (nothing to count) | `1` |
 | Mask root undetectable or ambiguous | n/a | `2` |
 
@@ -50,6 +51,9 @@ Hidden files and directories (names starting with `.`) are skipped entirely
 and are not counted. The mask root and the output directory are never walked as
 input, so both layouts and a re-run over an output directory nested inside the
 image root behave the same way.
+
+Each output is written as `.<name>.png.part` and then renamed, so an interrupted
+run leaves no half-written `.png`.
 
 `--allow-partial` downgrades a partial failure to exit `0`, for the case where
 a partial dataset is genuinely acceptable downstream. It still reports the full

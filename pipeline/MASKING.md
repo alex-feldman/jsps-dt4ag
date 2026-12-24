@@ -98,6 +98,12 @@ masked-image dataset the pipeline has always consumed. Every stage afterwards is
 unchanged and unaware. It delegates to `scripts/rgb-mask/rgb-mask-batch.py`,
 which had already done exactly this by hand for months.
 
+A mask and a composite are named after their photograph with a `.png` suffix, so
+two photographs differing only in extension (`a.jpg`, `a.jpeg`) are refused. Each
+composite is written under a hidden temporary name (`.<name>.png.part`) and then
+renamed, so a killed run leaves no half-written file under a name that would be
+reused.
+
 Two things about the shape are worth recording, because an earlier draft of this
 section proposed otherwise and was wrong:
 
@@ -127,25 +133,75 @@ wrong result when misunderstood, is worse than an absent one.
 one arrives, name it `loss` explicitly rather than folding it back under
 `use_masks`, so no one can select it by accident.
 
-## Where the masks come from, and why that stays a subprocess
+## Generating the masks: the mask stage
 
-This pipeline **consumes** masks. It does not make them. Generation lives in a
-separate repository, `samask`, which drives SAM3 with a text prompt for the
-subject and refines the box with SAM2-HQ. Today that is a manual step you run
-before the pipeline; making it a pipeline stage is open work.
+The pipeline uses masks you supply, or makes them itself when the config names
+the object:
 
-A capture can hold several mask sets at once, `masks/` plus any number of
+```ini
+[dataset]
+use_masks = true
+
+[mask]
+object     = plant
+device     = cpu
+samask_dir = /path/to/samask
+```
+
+With no masks in the capture, a `mask` stage runs before `colmap`. It drives
+`samask`, a separate repository that finds the object with SAM3 from the words
+in `object` and refines it with SAM2-HQ, then the masks are composited as above.
+`--stage mask` makes the masks and stops, which is the way to look at them before
+spending a reconstruction on them; `--from-stage colmap` with the same config
+carries on. Every key is in `configs/README.md`, "`[mask]`".
+
+**Supplied masks win.** If the capture has any mask file in `masks/` (or beside
+the photographs, in the layout without `images/`), it is used as it is and
+nothing is generated; a supplied set that misses photographs is refused, never
+topped up. A capture whose only sets are `masks_<variant>/` directories is still
+refused until `mask_variant` names one, and a named variant that does not exist
+is refused rather than generated.
+
+**Where they go.** Under `derived/`, never into `datasets/`, in a directory named
+by the settings so that two settings never share masks or composites:
+
+```
+derived/masks/samask-<object>-t<score_thresh>-<device>/<collection>/<capture>/
+    masks/      one .png per photograph, plus samask-runs.jsonl (samask's record)
+    preview/    side-by-side checks of a random tenth of the photographs
+    logs/
+```
+
+"Under `derived/`" is checked where the paths actually lead: a `..` or a symlink
+that ends inside `datasets/` or the capture's images is refused before anything
+is written or removed. That includes a link already sitting in an output folder.
+
+**Look at the previews.** `score_thresh` decides which objects are kept: every
+detection above it joins the mask. A photograph where nothing scores above it
+gets no mask, and the stage stops and names it. One object too many is silent.
+
+**Running again.** A complete set is reused without starting samask, and an
+interrupted one is finished from where it stopped. The directory name does not
+carry the samask version or its weights, and a photograph replaced under the same
+filename is not noticed: delete the directory and its `derived/masked/`
+counterpart to start over.
+
+**What it needs.** A `samask` checkout that runs on this machine, with its own
+`.venv` and weights. samask is private and a fresh clone of it is not
+self-contained, so this is not yet something an outside user can set up; supply
+masks instead. `device = cuda` depends on the checkout: the version on samask's
+GitHub `master` fails on it with a tensor-device error (tested 2026-12-24), so use
+`cpu` there.
+
+A capture can hold several supplied sets at once, `masks/` plus any number of
 `masks_<variant>/` siblings, and `[dataset] mask_variant` names the one a run
-reads (`LAYOUT.md`, "Several mask sets on one capture"). That is how two
-prompts, or two tools, are compared on the same photographs without one set
-destroying the other. samask knows nothing of variants and defaults to writing
-`masks/` beside `images/`, so a variant is produced by running it with `--masks
-<capture>/masks_<variant>` explicitly; run it with defaults and the pipeline
-will look in a directory samask never wrote, and refuse.
+reads (`LAYOUT.md`, "Several mask sets on one capture"). To make one by hand, run
+samask with `--masks <capture>/masks_<variant>`.
 
-**When it does become a stage, it must invoke samask as a subprocess, never as an
-import.** This is a hard constraint, not a style preference, and it is worth
-writing down because "just import it" is the obvious first instinct:
+## Why samask stays a subprocess
+
+**The stage invokes samask as a subprocess, never as an import.** This is a hard
+constraint, not a style preference:
 
 - samask is Python 3.12 on torch 2.7.0.
 - This pipeline is Python 3.10 on torch 2.4.1+cu121, and **the torch version is
@@ -153,9 +209,9 @@ writing down because "just import it" is the obvious first instinct:
   what removes the `nvcc` requirement and the ten-minute gsplat JIT.
 
 Two torch versions cannot share one interpreter, so the two tools cannot share an
-environment. A subprocess in its own `uv` environment is the only shape that
-works, and it is the shape this pipeline already uses for `colmap`, `ffmpeg` and
-every `ns-*` command.
+environment. The stage calls `<samask_dir>/.venv/bin/python` directly, not
+`uv run`, which would first sync samask's environment and could remove packages
+it needs.
 
 That boundary has a second benefit worth preserving deliberately: **no samask
 code enters this repository**, so this repository's licence and authorship story

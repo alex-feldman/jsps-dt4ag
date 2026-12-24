@@ -34,6 +34,7 @@ total no-op with exit code 0. See ``README.md`` in this directory.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,11 +68,13 @@ class Counters:
     missing_mask: int = 0
     size_mismatch: int = 0
     unsupported_ext: int = 0
+    shared_name: int = 0
     problems: list = field(default_factory=list)
 
     @property
     def failed(self) -> int:
-        return self.missing_mask + self.size_mismatch + self.unsupported_ext
+        return (self.missing_mask + self.size_mismatch + self.unsupported_ext
+                + self.shared_name)
 
     @property
     def total(self) -> int:
@@ -215,6 +218,8 @@ def apply_masks(
     # white output and reported "processed: 2".
     skip_suffix = mask_ext.lower() if mask_root.resolve() == resolved_images else None
 
+    written = set()
+
     for img_path in iter_candidates(images_dir, excluded):
         relative_path = img_path.relative_to(images_dir)
 
@@ -228,6 +233,14 @@ def apply_masks(
             counters.problems.append(f"unsupported extension: {relative_path}")
             if verbose:
                 print(f"UNSUPPORTED EXTENSION: {relative_path}")
+            continue
+
+        save_path = (output_dir / relative_path).with_suffix(".png")
+        if save_path in written:
+            counters.shared_name += 1
+            counters.problems.append(f"same output name: {relative_path} ({save_path.name})")
+            if verbose:
+                print(f"SAME OUTPUT NAME: {relative_path} ({save_path.name} is already written)")
             continue
 
         mask_path = (mask_root / relative_path).with_suffix(mask_ext)
@@ -258,9 +271,15 @@ def apply_masks(
 
         img.putalpha(mask)
 
-        save_path = (output_dir / relative_path).with_suffix(".png")
         save_path.parent.mkdir(parents=True, exist_ok=True)
-        img.save(save_path, compress_level=compress_level)
+        # Written under another name and then renamed: a run killed here leaves
+        # no file that a later run would reuse as a finished composite. The name
+        # is hidden because hidden inputs are skipped, so no photograph or
+        # camera folder can have put anything there.
+        temporary = save_path.with_name(f".{save_path.name}.part")
+        img.save(temporary, format="PNG", compress_level=compress_level)
+        os.replace(temporary, save_path)
+        written.add(save_path)
 
         counters.processed += 1
         if verbose:
@@ -281,6 +300,7 @@ def print_summary(counters: Counters, images_dir: Path, mask_root: Path,
     print(f"  missing mask      : {counters.missing_mask}", file=out)
     print(f"  size mismatch     : {counters.size_mismatch}", file=out)
     print(f"  unsupported ext   : {counters.unsupported_ext}", file=out)
+    print(f"  same output name  : {counters.shared_name}", file=out)
     print(f"  failed (total)    : {counters.failed}", file=out)
 
 

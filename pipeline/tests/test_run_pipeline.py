@@ -160,8 +160,9 @@ class TestResolveStages(unittest.TestCase):
     def test_from_stage_runs_the_tail_of_the_pipeline(self):
         self.assertEqual(resolve_stages(None, "train"), ["train", "export"])
 
-    def test_from_stage_colmap_is_the_whole_pipeline(self):
-        self.assertEqual(resolve_stages(None, "colmap"), list(STAGES))
+    def test_from_stage_mask_is_the_whole_pipeline(self):
+        self.assertEqual(resolve_stages(None, "mask"), list(STAGES))
+        self.assertEqual(resolve_stages(None, "colmap"), list(STAGES[1:]))
 
     def test_unknown_stage_is_rejected_by_name(self):
         with self.assertRaises(SystemExit) as ctx:

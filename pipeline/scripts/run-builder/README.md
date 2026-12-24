@@ -44,6 +44,9 @@ On WSL2, open the address in the Windows browser; WSL forwards `127.0.0.1`.
 2. **Masks.** Choose **Generate** and enter one prompt per line, for example
    `plant` and `leaf`. Choose **One config per mask set** to compare them.
    To reuse masks that exist, choose **Existing** and click a mask set.
+   These sets are written into the capture, before the run. The pipeline's own
+   `mask` stage (`[mask]`, `pipeline/MASKING.md`) is a separate route the page
+   does not set up: fill in `[mask]` by hand for it.
 3. **Run settings.** On WSL2 set `[host] memory_high` (for example `6G`) and
    tick "run under wsl-guard" in step 4: without them a run can exhaust
    Windows' memory, and Windows then stops WSL and every program in it. For a

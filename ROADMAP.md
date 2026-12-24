@@ -283,8 +283,8 @@ Considered, deliberately not done, recorded so they are not re-litigated from sc
 
 - **macOS support.** Blocked upstream, not by this code. Revisit only if gsplat publishes a non-CUDA
   backend.
-- **Mask generation.** Producing masks is a separate concern with its own repository. This pipeline
-  applies masks; it does not create them.
+- **Segmentation code.** Finding the object is `samask`'s job, in its own repository. The `mask` stage
+  runs a checkout of it as a subprocess and applies the result; no segmentation code comes in here.
 - **Direct video-file ingestion** (removed from v1.0.0 on 2026-11-12). Passing a movie straight to the
   pipeline skips the human checks the video workflow is built on: choosing the range and interval,
   selecting frames, and reviewing the solve. `[nerfstudio] scene_type = video` was never verified with

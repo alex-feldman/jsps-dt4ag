@@ -285,7 +285,7 @@ footer { max-width: 980px; margin: 0 auto 32px; padding: 0 16px; color: var(--mu
      "choices": [],
      "required": false,
      "default_note": "",
-     "help": "Name of the directory holding the pipeline's rebuildable intermediates, currently the composited masked images. Created on demand, and safe to delete at any time."
+     "help": "Name of the directory holding the pipeline's rebuildable intermediates, currently generated masks and the composited masked images. Created on demand, and safe to delete at any time."
     }
    ]
   },
@@ -318,7 +318,7 @@ footer { max-width: 980px; margin: 0 auto 32px; padding: 0 16px; color: var(--mu
      "choices": [],
      "required": false,
      "default_note": "",
-     "help": "Which files are masks. Always kept out of SfM. Must be set when `use_masks = true`: the loader refuses an empty value then, because no file would count as a mask. `example.ini` leaves it empty, which suits only an unmasked run, so set it to the extension your mask files carry (for example `png`) when you turn masking on."
+     "help": "Which files are masks. Always kept out of SfM. Must be set when `use_masks = true` reads supplied masks: the loader refuses an empty value then, because no file would count as a mask. Masks the `mask` stage generates are always `.png` and do not need it. `example.ini` leaves it empty, which suits only an unmasked run, so set it to the extension your mask files carry (for example `png`) when you turn masking on."
     },
     {
      "key": "mask_variant",
@@ -345,7 +345,7 @@ footer { max-width: 980px; margin: 0 auto 32px; padding: 0 16px; color: var(--mu
      "choices": [],
      "required": false,
      "default_note": "",
-     "help": "The PARENT composites are written under; the pipeline appends `<mask_variant>/<capture_rel>` to it (the variant segment only when set). Relative values resolve against `data_root`, not the datasets directory. A path inside `datasets/` is refused, because that tree is input. Replaces `masked_images_subpath`, which named the composite directory itself; that key is refused when non-empty, since renaming it mechanically would move the composites."
+     "help": "The PARENT composites are written under; the pipeline appends `<mask_variant>/<capture_rel>` to it (the variant segment only when set). Relative values resolve against `data_root`, not the datasets directory. A path inside `datasets/` or the capture's images is refused, also when `..` or a symlink leads there, because that tree is input. Replaces `masked_images_subpath`, which named the composite directory itself; that key is refused when non-empty, since renaming it mechanically would move the composites."
     }
    ]
   },
@@ -711,7 +711,7 @@ footer { max-width: 980px; margin: 0 auto 32px; padding: 0 16px; color: var(--mu
      "choices": [],
      "required": false,
      "default_note": "",
-     "help": "A cgroup v2 `MemoryHigh` for each external stage command (`colmap`, `ns-process-data`, `ns-train`, `ns-export`), for example `8G` or `6000M`: a whole number with an optional `K`, `M`, `G` or `T` suffix (powers of 1024; lowercase is accepted and upper-cased). Below `512M` is refused as a likely typo. Each command is prefixed with `systemd-run --user --scope --quiet -p MemoryHigh=<value>`, so the file cache the command creates is charged to it and evicted at the cap instead of growing the WSL VM. MemoryHigh throttles and never kills. Before the first stage the runner checks that such a scope can be created (`systemd-run --user --scope --quiet -p MemoryHigh=64M true`) and that the user manager delegates the `memory` controller; if not, the run stops with the reason rather than running uncapped. `--dry-run` prints the prefixed commands without that check. The optional `gauss_to_pc` conversion is not wrapped."
+     "help": "A cgroup v2 `MemoryHigh` for each external stage command (samask, `colmap`, `ns-process-data`, `ns-train`, `ns-export`), for example `8G` or `6000M`: a whole number with an optional `K`, `M`, `G` or `T` suffix (powers of 1024; lowercase is accepted and upper-cased). Below `512M` is refused as a likely typo. Each command is prefixed with `systemd-run --user --scope --quiet -p MemoryHigh=<value>`, so the file cache the command creates is charged to it and evicted at the cap instead of growing the WSL VM. MemoryHigh throttles and never kills. Before the first stage the runner checks that such a scope can be created (`systemd-run --user --scope --quiet -p MemoryHigh=64M true`) and that the user manager delegates the `memory` controller; if not, the run stops with the reason rather than running uncapped. `--dry-run` prints the prefixed commands without that check. The optional `gauss_to_pc` conversion is not wrapped."
     },
     {
      "key": "process_cpus",
@@ -721,6 +721,51 @@ footer { max-width: 980px; margin: 0 auto 32px; padding: 0 16px; color: var(--mu
      "required": false,
      "default_note": "",
      "help": "A CPU list as `taskset -c` reads it (`0,1`, `0-3`, `0-3,6`). `ns-process-data` (and its ffmpeg downscale) then runs only on those CPUs. Other stages are not affected. Whether the CPUs exist is checked at run start, not at load."
+    }
+   ]
+  },
+  {
+   "name": "mask",
+   "required": false,
+   "keys": [
+    {
+     "key": "object",
+     "kind": "text",
+     "default": "",
+     "choices": [],
+     "required": false,
+     "default_note": "",
+     "help": "What to segment, in English words such as `plant` or `toy figure`: samask's text prompt. Letters, digits, spaces, hyphens and apostrophes; read in lowercase. Acts only with `[dataset] use_masks = true` on a capture that supplies no masks."
+    },
+    {
+     "key": "score_thresh",
+     "kind": "float",
+     "default": "0.5",
+     "choices": [],
+     "required": false,
+     "default_note": "",
+     "help": "Between 0 and 1. Every detection scoring above it joins the mask, so it decides which objects are kept, not how good the mask is. Tune it per capture."
+    },
+    {
+     "key": "device",
+     "kind": "choice",
+     "default": "cpu",
+     "choices": [
+      "cpu",
+      "cuda"
+     ],
+     "required": false,
+     "default_note": "",
+     "help": "`cpu` or `cuda`, passed to samask."
+    },
+    {
+     "key": "samask_dir",
+     "kind": "text",
+     "default": "",
+     "choices": [],
+     "required": false,
+     "default_note": "",
+     "help": "The samask checkout, holding `01_segmask_sam3_hq.py`, its own `.venv` and its weights. An absolute path; `~` is allowed."
     }
    ]
   }
