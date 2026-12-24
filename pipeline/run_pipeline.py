@@ -244,11 +244,22 @@ def _output_names(cfg: Dt4agConfig, photographs: Sequence[Path]) -> List[Path]:
     return list(names)
 
 
+def _links_under(*trees: Path) -> List[Path]:
+    """Every symlink already in these directories, without following any."""
+    return [path
+            for tree in trees
+            for directory, subdirectories, files in os.walk(tree)
+            for name in subdirectories + files
+            if (path := Path(directory) / name).is_symlink()]
+
+
 def _refuse_outputs_in_inputs(cfg: Dt4agConfig, outputs: Sequence[Path]) -> None:
     """Refuse, before anything is written or removed, an output that leads into the input.
 
     The config check covers the output roots; a symlink further down, such as a
-    linked camera folder, shows only per file.
+    linked camera folder, shows only per file. Callers also pass the links
+    already in their output directories, since samask picks some filenames
+    itself (its run record, its previews).
     """
     for output in outputs:
         if cfg.is_input(output):
@@ -290,8 +301,10 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
         raise StageError(f"no photographs under {cfg.images_path} to composite.")
 
     names = _output_names(cfg, photographs)
-    _refuse_outputs_in_inputs(
-        cfg, [cfg.masked_images_path, *(cfg.masked_images_path / n for n in names)])
+    _refuse_outputs_in_inputs(cfg, [
+        cfg.masked_images_path, *(cfg.masked_images_path / n for n in names),
+        *_links_under(cfg.masked_images_path),
+    ])
 
     missing = [p for p in photographs if cfg.mask_for(p) is None]
     if missing:
@@ -315,9 +328,10 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
     present = set()
     if cfg.masked_images_path.is_dir():
         # A killed compositor leaves its temporary file behind, and SfM takes
-        # every file in this directory.
-        for leftover in cfg.masked_images_path.rglob("*.png.part"):
-            leftover.unlink()
+        # every file in this directory. A camera folder may end .png.part too.
+        for leftover in cfg.masked_images_path.rglob(".*.png.part"):
+            if leftover.is_file():
+                leftover.unlink()
         present = {
             q.relative_to(cfg.masked_images_path)
             for q in cfg.masked_images_path.rglob("*.png")
@@ -478,6 +492,7 @@ def generate_masks(cfg: Dt4agConfig, dry_run: bool) -> List[str]:
     _refuse_outputs_in_inputs(cfg, [
         cfg.masks_path, root / "preview", root / "logs", cfg.masked_images_path,
         *(tree / n for tree in (cfg.masks_path, cfg.masked_images_path) for n in names),
+        *_links_under(cfg.masks_path, root / "preview", root / "logs", cfg.masked_images_path),
     ])
     missing = photographs_without_mask(cfg, photographs)
     if not missing:

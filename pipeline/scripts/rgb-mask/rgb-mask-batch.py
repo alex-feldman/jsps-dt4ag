@@ -273,8 +273,10 @@ def apply_masks(
 
         save_path.parent.mkdir(parents=True, exist_ok=True)
         # Written under another name and then renamed: a run killed here leaves
-        # no file that a later run would reuse as a finished composite.
-        temporary = save_path.with_name(save_path.name + ".part")
+        # no file that a later run would reuse as a finished composite. The name
+        # is hidden because hidden inputs are skipped, so no photograph or
+        # camera folder can have put anything there.
+        temporary = save_path.with_name(f".{save_path.name}.part")
         img.save(temporary, format="PNG", compress_level=compress_level)
         os.replace(temporary, save_path)
         written.add(save_path)

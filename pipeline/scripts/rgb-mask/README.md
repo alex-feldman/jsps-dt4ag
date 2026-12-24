@@ -52,7 +52,7 @@ and are not counted. The mask root and the output directory are never walked as
 input, so both layouts and a re-run over an output directory nested inside the
 image root behave the same way.
 
-Each output is written as `<name>.png.part` and then renamed, so an interrupted
+Each output is written as `.<name>.png.part` and then renamed, so an interrupted
 run leaves no half-written `.png`.
 
 `--allow-partial` downgrades a partial failure to exit `0`, for the case where

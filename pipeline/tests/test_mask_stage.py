@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,12 @@ for flag in ("images", "masks", "prompt", "score-thresh", "device", "image-exten
 a = p.parse_args()
 with open("calls.jsonl", "a") as stream:
     stream.write(json.dumps(dict(vars(a), cwd=os.getcwd(), pythonpath=os.environ.get("PYTHONPATH"))) + "\\n")
+for name in ("samask-runs.jsonl", "../preview/a.png"):
+    target = Path(a.masks) / name
+    Path(a.masks).mkdir(parents=True, exist_ok=True)
+    Path(a.preview_dir).mkdir(parents=True, exist_ok=True)
+    with open(target, "a") as stream:
+        stream.write("run\\n")
 failed = 0
 for photo in sorted(Path(a.images).rglob("*.jpg")):
     mask = (Path(a.masks) / photo.relative_to(a.images)).with_suffix(".png")
@@ -337,6 +344,21 @@ class TestOutputsStayOutOfTheInputs(MaskStageCase):
         self.assertEqual(already_there.read_bytes(), b"the operator's own file")
         self.assertEqual(self.calls(), [])
 
+    def test_a_link_at_a_file_samask_names_itself_stops_the_mask_stage(self):
+        photograph = self.capture / "images/cam1/a.jpg"
+        for name in ("masks/samask-runs.jsonl", "preview/a.png"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.root / "derived", ignore_errors=True)
+                self.write(photograph)
+                cfg = self.config()
+                link = cfg.generated_masks_root / name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(photograph)
+                with self.assertRaisesRegex(StageError, "inside the input"):
+                    self.generate(cfg)
+                self.assertEqual(photograph.read_bytes(), b"x")
+                self.assertEqual(self.calls(), [])
+
     def test_a_linked_camera_folder_stops_compositing(self):
         self.write(self.capture / "masks/cam1/a.png")
         self.write(self.capture / "masks/cam2/b.png")
@@ -381,10 +403,34 @@ class TestKilledWhileCompositing(MaskStageCase):
         self.write(self.capture / "masks/cam1/a.png")
         self.write(self.capture / "masks/cam2/b.png")
         cfg = self.config(dataset="use_masks = true\nmask_extensions = png")
-        for name in ("cam1/a.png", "cam2/b.png", "cam2/gone.png.part"):
+        for name in ("cam1/a.png", "cam2/b.png", "cam2/.gone.png.part"):
             self.write(cfg.masked_images_path / name)
         self.assertIn("reused", run_pipeline.composite_masked_images(cfg)[0])
-        self.assertFalse((cfg.masked_images_path / "cam2/gone.png.part").exists())
+        self.assertFalse((cfg.masked_images_path / "cam2/.gone.png.part").exists())
+
+    def test_a_camera_folder_named_like_a_temporary_file_is_left_alone(self):
+        from PIL import Image
+
+        (self.capture / "images/cam1/a.jpg").unlink()
+        (self.capture / "images/cam2/b.jpg").unlink()
+        for relative in ("cam", "cam.png.part/a"):
+            photograph = self.capture / f"images/{relative}.jpg"
+            mask = self.capture / f"masks/{relative}.png"
+            for path, mode in ((photograph, "RGB"), (mask, "L")):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                Image.new(mode, (8, 8)).save(path)
+        cfg = self.config(dataset="use_masks = true\nmask_extensions = png")
+
+        def composite():
+            with redirect_stdout(io.StringIO()):
+                return run_pipeline.composite_masked_images(cfg)
+
+        composite()
+        self.assertIn("reused", composite()[0])
+        (cfg.masked_images_path / "cam.png").unlink()  # redo the root photograph
+        composite()
+        self.assertTrue((cfg.masked_images_path / "cam.png").is_file())
+        self.assertTrue((cfg.masked_images_path / "cam.png.part/a.png").is_file())
 
 
 class TestSameStemPhotographs(MaskStageCase):

@@ -100,8 +100,9 @@ which had already done exactly this by hand for months.
 
 A mask and a composite are named after their photograph with a `.png` suffix, so
 two photographs differing only in extension (`a.jpg`, `a.jpeg`) are refused. Each
-composite is written as `*.png.part` and then renamed, so a killed run leaves no
-half-written file under a name that would be reused.
+composite is written under a hidden temporary name (`.<name>.png.part`) and then
+renamed, so a killed run leaves no half-written file under a name that would be
+reused.
 
 Two things about the shape are worth recording, because an earlier draft of this
 section proposed otherwise and was wrong:
@@ -173,7 +174,7 @@ derived/masks/samask-<object>-t<score_thresh>-<device>/<collection>/<capture>/
 
 "Under `derived/`" is checked where the paths actually lead: a `..` or a symlink
 that ends inside `datasets/` or the capture's images is refused before anything
-is written or removed.
+is written or removed. That includes a link already sitting in an output folder.
 
 **Look at the previews.** `score_thresh` decides which objects are kept: every
 detection above it joins the mask. A photograph where nothing scores above it
