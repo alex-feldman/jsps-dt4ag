@@ -81,8 +81,9 @@ limit.
 
 ## What this repository does not do
 
-**The pipeline consumes images and does not create masks or decode video.**
-Segmentation lives in the separate `samask` repository. When mask files are
+**The pipeline consumes images and does not decode video.** Segmentation lives in
+the separate `samask` repository; with `[mask] object` set, a `mask` stage runs a
+local checkout of it to make the masks a capture lacks. When mask files are
 supplied, `[dataset] use_masks = true` makes the pipeline composite them as
 alpha before the stages. A movie can be used by first extracting a curated,
 reviewed set of ordered

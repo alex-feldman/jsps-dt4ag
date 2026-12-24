@@ -19,9 +19,10 @@ unversioned on a removable drive.
   separate mask files**, and composites supplied masks itself (`[dataset]
   use_masks`, since v0.2.0). One capture can carry several mask sets as
   `masks_<variant>/` siblings, selected by name with `[dataset] mask_variant`
-  and never guessed between. It does not *create* masks or decode movies.
-  Producing masks is a separate concern with its own repository; extracting
-  video frames is an external preparation step documented in `QUICKSTART.md`.
+  and never guessed between. When a capture has no masks and `[mask] object`
+  names the subject, a `mask` stage makes them by running a separate `samask`
+  checkout. It does not decode movies: extracting video frames is an external
+  preparation step documented in `QUICKSTART.md`.
 - **There is no `CITATION.cff` file yet; the repository has an MIT `LICENSE`.** See "Known gaps" below.
 
 ## What is here
@@ -65,8 +66,8 @@ unversioned on a removable drive.
 - **The data.** Roughly 99 GB of datasets, COLMAP workspaces and nerfstudio
   outputs, plus archived runs. It is excluded by `.gitignore` and needs a
   separate home, most likely a dataset DOI.
-- **`samask`.** The segmentation code that produces the masks lives in a
-  separate repository of its own. Note that `scripts/mask-analysis/compare_masks.py`
+- **`samask`.** The segmentation code the `mask` stage runs lives in a
+  separate repository of its own, and is only ever a subprocess (`MASKING.md`). Note that `scripts/mask-analysis/compare_masks.py`
   is a duplicate of the copy in that repository; which one is canonical is
   not yet decided.
 - **Video decoding and frame sampling.** Prepare and review a normal image
@@ -101,7 +102,7 @@ uv run python pipeline/run_pipeline.py --config pipeline/configs/my-run.ini
 | Option | What it does |
 |---|---|
 | `--config PATH` | The config to use. Without it: `$DT4AG_CONFIG`, then `configs/example.ini` found by walking up from the working directory. |
-| `--stage NAME` | Run only these stages, from `colmap`, `process`, `train`, `export`. Repeatable and comma-separated (`--stage train,export`). They always execute in pipeline order whatever order you name them in. |
+| `--stage NAME` | Run only these stages, from `mask`, `colmap`, `process`, `train`, `export`. Repeatable and comma-separated (`--stage train,export`). They always execute in pipeline order whatever order you name them in. |
 | `--from-stage NAME` | Resume: this stage and everything after it. Mutually exclusive with `--stage`. |
 | `--run-id ID` | Address an existing run instead of deriving a new id. |
 | `--dry-run` | Print the exact commands and paths, execute nothing. |

@@ -35,14 +35,17 @@ Three kinds of work happen, and they are not the same kind:
 2. **A pre-step** — masking. Not a stage. It turns raw photographs plus masks
    into the masked-image dataset the stages already consume, so no stage knows it
    happened. Runs before the stage loop, and its time is not counted in the
-   reported pipeline elapsed.
-3. **Four stages** — colmap, process, train, export. Selectable and resumable.
+   reported pipeline elapsed; after a `mask` stage it runs at the end of that
+   stage instead.
+3. **The stages** — colmap, process, train, export, and before them `mask` when
+   the config names an object and the capture supplies no masks. Selectable and
+   resumable. `active_stages` drops `mask` from any other run.
 
 ## Order of operations
 
 | # | What | Refuses when |
 |---|---|---|
-| 1 | Load and validate config (`load_config`) | any path missing, any key mistyped, masked output would overwrite the source or land inside `datasets/`, a retired key is still present (`mask_subpath`, or `masked_images_subpath` with a value), `use_masks` is set on a canonical capture with no `masks/` (or `masks_<variant>/`) sibling, `use_masks` is set with no `mask_variant` and several `masks*` sets present, `mask_variant` is not a single directory name, `mask_variant` is set on a capture that is not in the canonical layout. Accepted with a note in the run log: `mask_variant` set while `use_masks` is false |
+| 1 | Load and validate config (`load_config`) | any path missing, any key mistyped, masked output would overwrite the source or land inside `datasets/`, a retired key is still present (`mask_subpath`, or `masked_images_subpath` with a value), `use_masks` is set on a canonical capture with no `masks/` (or `masks_<variant>/`) sibling, `use_masks` is set with no `mask_variant` and several `masks*` sets present, `mask_variant` is not a single directory name, `mask_variant` is set on a capture that is not in the canonical layout, masks have to be generated and `[mask] samask_dir` is empty. Accepted with a note in the run log: `mask_variant` set while `use_masks` is false |
 | 2 | Derive the run id, or take `--run-id` | a non-`colmap` first stage names a workspace that does not exist |
 | 3 | Prerequisites for the SELECTED stages only (`check_prerequisites`) | `colmap`, `ffmpeg` or an `ns-*` command missing; no CUDA device; GPU architecture absent from the installed gsplat binary. Then, only when `[host]` sets a limit (`check_host_limits`): a memory-capped `systemd-run --user --scope` cannot be created or the user manager does not delegate the memory controller (`memory_high`); `taskset` missing or a named CPU unusable (`process_cpus`, only when `process` is selected). A cap that was asked for is never dropped. Skipped by `--dry-run`, which still prints the wrapped commands |
 | 4 | Image census (`count_images`, filtered by `is_photograph`) | no photographs survive the extension filter |
@@ -50,6 +53,7 @@ Three kinds of work happen, and they are not the same kind:
 | 6 | **Pre-step:** composite masks (`composite_masked_images`) | any photograph has no paired mask; the output count does not match afterwards. Skipped entirely when a complete set already exists in the composite directory for THIS variant, `derived/masked/<variant>/<capture_rel>/`; another variant's composites are a sibling tree and are neither reused nor seen |
 | 7 | COLMAP thread count (`decide_colmap_threads`, `colmap_threads.py`), only when `colmap` is selected | `[colmap] num_threads = auto` and the memory available now (Linux `MemAvailable`, the stage's cgroup room, and on WSL2 Windows' available RAM and commit headroom less 2 GiB each) is less than one feature-extraction thread plus 256 MiB; the message gives the figures and the override. Nothing is recorded. `--dry-run` prints the same line and reports a refusal without failing. A Windows probe that fails on WSL2 is a warning, and the Linux figures are used |
 | 8 | Append the run-log row | — |
+| 8a | **Stage mask** (`generate_masks`), only when masks have to be generated; step 6 then runs at its end | a photograph is left without a mask (samask found no object, or failed). Before the run starts, `check_samask` refuses a `samask_dir` without samask's script or `.venv`; a complete generated set is reused and needs neither |
 | 9 | **Stage colmap** | no `sparse/cameras.bin` afterwards |
 | 10 | **Stage process** | no `transforms.json`; the downscale pyramid is incomplete (`verify_downscale_pyramid`) |
 | 11 | **Stage train** | a pinned `downscale_factor` names a level that is not on disk |
@@ -67,9 +71,9 @@ while producing nothing.
 starts, and only for the stages actually selected, so a missing binary costs
 seconds rather than being discovered forty minutes into a reconstruction.
 
-## Where masking sits, and why it is not a stage
+## Where masking sits, and why applying a mask is not a stage
 
-Masking is applied to the *inputs*, before COLMAP. The composites go under
+Making masks is a stage (`mask`); applying them is not. Masking is applied to the *inputs*, before COLMAP. The composites go under
 `derived/`, never into `datasets/`, which is input the pipeline does not write
 to; they are rebuildable and run to gigabytes per capture (`LAYOUT.md`, "Input
 versus derived"). Both COLMAP and `ns-process-data` are then pointed at that

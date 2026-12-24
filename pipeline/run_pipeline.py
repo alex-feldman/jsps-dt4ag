@@ -3,6 +3,8 @@
 
 Same five stages as ``notebooks/nerfstudio-pipeline-06.ipynb``, no Jupyter:
 
+    0. mask    : samask, only when ``[mask] object`` names something to segment
+                 and the capture supplies no masks
     1. colmap  : ``colmap automatic_reconstructor``
     2. process : ``ns-process-data images --skip-colmap``
     3. train   : ``ns-train <method>``
@@ -90,11 +92,25 @@ __all__ = [
     "sfm_input_path",
     "stage_sfm_inputs",
     "composite_masked_images",
+    "samask_command",
+    "check_samask",
+    "generate_masks",
     "main",
 ]
 
 #: The pipeline's stages, in the only order they can legally run.
-STAGES: Tuple[str, ...] = ("colmap", "process", "train", "export")
+#: ``mask`` is dropped from a run that has no masks to generate (``active_stages``).
+STAGES: Tuple[str, ...] = ("mask", "colmap", "process", "train", "export")
+
+#: samask's entry script and interpreter, relative to ``[mask] samask_dir``.
+#: samask runs on its own Python and torch (``MASKING.md``), so it is only ever
+#: a subprocess. The interpreter is called directly: ``uv run`` would first sync
+#: samask's environment, which can uninstall packages its lockfile omits.
+SAMASK_SCRIPT = "01_segmask_sam3_hq.py"
+SAMASK_PYTHON = Path(".venv") / "bin" / "python"
+
+#: The last bytes of every complete PNG: its IEND chunk.
+PNG_TRAILER = b"IEND\xaeB`\x82"
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
 
@@ -238,6 +254,12 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
     missing = [p for p in photographs if cfg.mask_for(p) is None]
     if missing:
         shown = ", ".join(p.name for p in missing[:3])
+        if cfg.generates_masks:
+            raise StageError(
+                f"{len(missing)} of {len(photographs)} photographs have no "
+                f"generated mask under {cfg.masks_path}: {shown}.\n"
+                f"  Run the mask stage first: --from-stage mask, or --stage mask."
+            )
         raise StageError(
             f"{len(missing)} of {len(photographs)} photographs have no mask "
             f"({', '.join(sorted(cfg.mask_extensions))} at the same relative "
@@ -291,7 +313,7 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
     # default and a .bmp-mask capture passed every check in this function and
     # then failed on every file with a "missing mask" message naming the wrong
     # extension.
-    mask_suffixes = sorted(cfg.mask_extensions)
+    mask_suffixes = sorted(cfg.paired_mask_extensions)
     if len(mask_suffixes) != 1:
         raise StageError(
             f"compositing needs exactly one mask extension, but [dataset] "
@@ -338,6 +360,113 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
         f"masked images     : {len(expected)} composited to "
         f"{cfg.masked_images_path}"
     ]
+
+
+def _photographs(cfg: Dt4agConfig) -> List[Path]:
+    return [p for p in count_images(cfg.images_path) if cfg.is_photograph(p)]
+
+
+def samask_command(cfg: Dt4agConfig, photographs: Sequence[Path]) -> List[str]:
+    """samask for this capture. Everything it writes goes under ``derived/``.
+
+    ``--log-dir`` and ``--preview-dir`` are named because samask's defaults put
+    logs beside the photographs, in ``datasets/``, and previews among the masks.
+    """
+    root = cfg.generated_masks_root
+    return [
+        str(cfg.samask_dir / SAMASK_PYTHON), SAMASK_SCRIPT,
+        "--images", str(cfg.images_path),
+        "--masks", str(cfg.masks_path),
+        "--prompt", cfg.mask_object,
+        "--score-thresh", f"{cfg.mask_score_thresh:g}",
+        "--device", cfg.mask_device,
+        "--image-extensions", ",".join(sorted({p.suffix.lower() for p in photographs})),
+        "--preview-dir", str(root / "preview"),
+        "--log-dir", str(root / "logs"),
+    ]
+
+
+def samask_environment() -> dict:
+    """This process's environment without what would point samask's Python at ours."""
+    return {k: v for k, v in os.environ.items()
+            if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
+
+
+def _is_complete_png(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            handle.seek(-len(PNG_TRAILER), os.SEEK_END)
+            return handle.read() == PNG_TRAILER
+    except OSError:  # absent, or shorter than the trailer
+        return False
+
+
+def photographs_without_mask(cfg: Dt4agConfig, photographs: Sequence[Path]) -> List[Path]:
+    """The photographs whose generated mask is absent or was cut off mid-write."""
+    return [p for p in photographs
+            if (mask := cfg.mask_for(p)) is None or not _is_complete_png(mask)]
+
+
+def check_samask(cfg: Dt4agConfig) -> None:
+    """Refuse before the run starts when masks are still to be made and samask is not there."""
+    if not photographs_without_mask(cfg, _photographs(cfg)):
+        return
+    for relative in (Path(SAMASK_SCRIPT), SAMASK_PYTHON):
+        if not (cfg.samask_dir / relative).is_file():
+            raise StageError(
+                f"[mask] object = {cfg.mask_object} needs samask, but "
+                f"{cfg.samask_dir / relative} does not exist.\n"
+                f"  [mask] samask_dir in {cfg.source} must name a samask checkout "
+                f"with its own .venv and weights (pipeline/MASKING.md)."
+            )
+
+
+def generate_masks(cfg: Dt4agConfig, dry_run: bool) -> List[str]:
+    """The ``mask`` stage: one mask per photograph, made by samask.
+
+    A complete set is reused without starting samask. An incomplete one is
+    finished: samask skips the masks that exist, so a mask cut off by a killed
+    run is deleted first or it would be skipped too. The directory is named by
+    the settings (``dt4ag_config._generated_set_name``), so sets never mix.
+    """
+    photographs = _photographs(cfg)
+    missing = photographs_without_mask(cfg, photographs)
+    if not missing:
+        return [f"generated masks   : {len(photographs)} already at {cfg.masks_path}, reused"]
+    if not dry_run:
+        for photograph in missing:
+            partial = cfg.mask_for(photograph)
+            if partial is not None:
+                partial.unlink()
+                log(f"incomplete mask   : removed {partial}")
+            # Composites are reused by filename, so one made from an earlier mask
+            # of this photograph would outlive the new mask.
+            relative = photograph.relative_to(cfg.images_path).with_suffix(".png")
+            (cfg.masked_images_path / relative).unlink(missing_ok=True)
+    failure = None
+    try:
+        run_command(host_command(cfg, samask_command(cfg, photographs), "mask"), "samask",
+                    dry_run, cwd=cfg.samask_dir, env=samask_environment())
+    except StageError as exc:
+        failure = exc
+    if dry_run:
+        return []
+    missing = photographs_without_mask(cfg, photographs)
+    if missing:
+        shown = ", ".join(p.relative_to(cfg.images_path).as_posix() for p in missing[:5])
+        raise StageError(
+            (f"{failure}\n" if failure else "")
+            + f"samask left {len(missing)} of {len(photographs)} photographs without "
+            f"a mask: {shown}{', ...' if len(missing) > 5 else ''}.\n"
+            f"  If its output above says no object was found, lower [mask] "
+            f"score_thresh, reword [mask] object, or take those photographs out of "
+            f"the capture. Otherwise fix the error it reports and run again: masks "
+            f"already made are kept."
+        ) from failure
+    if failure:
+        raise failure
+    return [f"generated masks   : {len(photographs)} at {cfg.masks_path}",
+            f"check them        : previews in {cfg.generated_masks_root / 'preview'}"]
 
 
 def colmap_command(cfg: Dt4agConfig, workspace: Path,
@@ -1386,7 +1515,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="run_pipeline.py",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            "Run the reconstruction pipeline from the command line: COLMAP, "
+            "Run the reconstruction pipeline from the command line: samask "
+            "(when [mask] object asks for masks), COLMAP, "
             "ns-process-data, ns-train, ns-export. No Jupyter involved."
         ),
         epilog=(
@@ -1496,6 +1626,20 @@ def resolve_stages(
     return [name for name in STAGES if name in requested]
 
 
+def active_stages(cfg: Dt4agConfig, stages: Sequence[str], named: bool = False) -> List[str]:
+    """``stages`` without ``mask`` when this config has no masks to generate.
+
+    ``named`` says ``--stage`` asked for it, which is then refused, not dropped.
+    """
+    if cfg.generates_masks or "mask" not in stages:
+        return list(stages)
+    if named:
+        why = ("the capture supplies its own masks, which win" if cfg.mask_object and cfg.use_masks
+               else "it needs [dataset] use_masks = true and [mask] object")
+        raise StageError(f"--stage mask has nothing to generate with {cfg.source}: {why}.")
+    return [stage for stage in stages if stage != "mask"]
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     args = build_parser().parse_args(argv)
     args.stages = resolve_stages(args.stage, args.from_stage)
@@ -1506,22 +1650,24 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
 # execution
 # --------------------------------------------------------------------------
 
-def run_command(command: Sequence[str], label: str, dry_run: bool) -> None:
+def run_command(command: Sequence[str], label: str, dry_run: bool,
+                cwd: Optional[Path] = None, env: Optional[dict] = None) -> None:
     """Run a subprocess, streaming its output, and raise on any failure."""
-    print(f"    $ {render(command)}", flush=True)
+    line = render(command) if cwd is None else f"(cd {shlex.quote(str(cwd))} && {render(command)})"
+    print(f"    $ {line}", flush=True)
     if dry_run:
         return
     started = time.time()
     try:
         if CATALOG_COMMAND_LOG is None:
-            completed = subprocess.run(list(command), check=False)
+            completed = subprocess.run(list(command), check=False, cwd=cwd, env=env)
         else:
             # Stream tool output to both the terminal and durable invocation log.
             with CATALOG_COMMAND_LOG.open("a", encoding="utf-8") as stream:
-                stream.write("\n$ " + render(command) + "\n")
+                stream.write("\n$ " + line + "\n")
                 stream.flush()
                 process = subprocess.Popen(list(command), stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, text=True, errors="replace")
+                    stderr=subprocess.STDOUT, text=True, errors="replace", cwd=cwd, env=env)
                 try:
                     for line in process.stdout:
                         print(line, end="", flush=True)
@@ -1546,7 +1692,7 @@ def run_command(command: Sequence[str], label: str, dry_run: bool) -> None:
 
 
 def run_pipeline(cfg: Dt4agConfig, args: argparse.Namespace) -> int:
-    stages = args.stages
+    stages = active_stages(cfg, args.stages, named=bool(args.stage))
     dry_run = args.dry_run
 
     if "train" in stages and not cfg.quit_on_train_completion and not args.allow_viewer_hang:
@@ -1562,6 +1708,8 @@ def run_pipeline(cfg: Dt4agConfig, args: argparse.Namespace) -> int:
     if not dry_run:
         check_prerequisites(stages)
         check_host_limits(cfg, stages)
+        if "mask" in stages:
+            check_samask(cfg)
         if job:
             job.milestone("prereqs_ok")
 
@@ -1617,7 +1765,7 @@ def run_pipeline(cfg: Dt4agConfig, args: argparse.Namespace) -> int:
             f"image_extensions / mask_extensions in {cfg.source}."
         )
 
-    if stages[0] != "colmap" and not workspace.is_dir() and not dry_run:
+    if stages[0] not in ("mask", "colmap") and not workspace.is_dir() and not dry_run:
         raise StageError(
             f"stage '{stages[0]}' needs the COLMAP workspace {workspace}, which "
             f"does not exist.\n"
@@ -1631,12 +1779,17 @@ def run_pipeline(cfg: Dt4agConfig, args: argparse.Namespace) -> int:
     # is not a stage, it is what turns this dataset into the masked-image
     # dataset every stage already knows how to consume. Runs whenever masking
     # is on and any stage that reads images is selected, so `--from-stage
-    # process` on a workspace whose composites were deleted still works.
-    if cfg.use_masks and not dry_run and {"colmap", "process"} & set(stages):
-        for line in composite_masked_images(cfg):
-            log(line)
-        if job:
-            job.milestone("masks_composited")
+    # process` on a workspace whose composites were deleted still works. When the
+    # mask stage runs, it follows that stage instead: the masks do not exist yet.
+    def composite() -> None:
+        if cfg.use_masks and not dry_run and {"colmap", "process"} & set(stages):
+            for line in composite_masked_images(cfg):
+                log(line)
+            if job:
+                job.milestone("masks_composited")
+
+    if "mask" not in stages:
+        composite()
 
     # Provenance only: it names what was imaged, never where anything is, and
     # a run is identical with or without it (LAYOUT.md, "Capture metadata").
@@ -1706,9 +1859,15 @@ def run_pipeline(cfg: Dt4agConfig, args: argparse.Namespace) -> int:
         stage_start = time.time()
         if job:
             job.start_stage(stage)
-        log_banner(f"stage {STAGES.index(stage) + 1}/{len(STAGES)}: {stage}")
+        numbered = STAGES if cfg.generates_masks else STAGES[1:]
+        log_banner(f"stage {numbered.index(stage) + 1}/{len(numbered)}: {stage}")
 
-        if stage == "colmap":
+        if stage == "mask":
+            for line in generate_masks(cfg, dry_run):
+                log(line)
+            composite()
+
+        elif stage == "colmap":
             if not dry_run:
                 workspace.mkdir(parents=True, exist_ok=True)
                 if cfg.filters_dataset_files and not cfg.use_masks:
@@ -1979,6 +2138,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             catalog.capture(source=cfg.images_path, image_count=len(catalog.record["selected_images"]))
             catalog.freeze_config(cfg.source)
             catalog.resolved(config=json.loads(json.dumps(asdict(cfg), default=str)))
+            catalog.record["config"]["stages"] = active_stages(cfg, args.stages, named=bool(args.stage))
             catalog.milestone("config_ok")
         code = run_pipeline(cfg, args)
     except StageError as exc:

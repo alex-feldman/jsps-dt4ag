@@ -16,6 +16,17 @@ Dates are the tag date, not the commit date, where they differ.
 
 ## [Unreleased]
 
+### Added
+
+- A `mask` stage. With `[dataset] use_masks = true` and `[mask] object = plant`, a capture that supplies no
+  masks gets them from samask before `colmap` runs. The new optional `[mask]` section holds `object`,
+  `score_thresh`, `device` and `samask_dir`. samask runs as a subprocess in its own environment. Masks,
+  previews and logs go under `derived/masks/`, in a directory named by the settings, and the composites
+  are keyed the same way. Supplied masks win and are never mixed with generated ones. A complete set is
+  reused, an interrupted one is finished, and a photograph left without a mask stops the run.
+  `--stage mask` makes the masks alone. A run with nothing to generate has the same four stages,
+  commands and numbering as before. Documented in `pipeline/MASKING.md`.
+
 ### Changed
 
 - Rescoped the roadmap (2026-11-12). v0.3.0 is now "runs you can trust and account for": it adds a

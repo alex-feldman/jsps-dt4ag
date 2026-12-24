@@ -248,7 +248,8 @@ def prepare(capture: Capture, base: Base, catalog_root: Path, root_id: str) -> N
         return
     capture.problem = capture_record_conflict(catalog_root, root_id, capture.capture_id, cfg.images_path)
     capture.inputs = run_pipeline.count_images(cfg.images_path)
-    if cfg.use_masks and cfg.masks_path != cfg.images_path:
+    # Generated masks are the run's own output, made after it started.
+    if cfg.use_masks and not cfg.generates_masks and cfg.masks_path != cfg.images_path:
         capture.inputs += run_pipeline.count_images(cfg.masks_path)
 
 

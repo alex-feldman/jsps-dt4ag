@@ -187,7 +187,7 @@ directory inside the capture rather than the capture itself
 | `colmap_dirname` | no | `colmap` | Name of the COLMAP workspace directory. Created on demand. |
 | `outputs_dirname` | no | `outputs` | Name of the nerfstudio output directory. Created on demand. |
 | `exports_dirname` | no | `exports` | Name of the top-level exports directory. |
-| `derived_dirname` | no | `derived` | Name of the directory holding the pipeline's rebuildable intermediates, currently the composited masked images. Created on demand, and safe to delete at any time. |
+| `derived_dirname` | no | `derived` | Name of the directory holding the pipeline's rebuildable intermediates, currently generated masks and the composited masked images. Created on demand, and safe to delete at any time. |
 
 ### `[dataset]`
 
@@ -195,7 +195,7 @@ directory inside the capture rather than the capture itself
 |---|---|---|---|
 | `images_subpath` | yes | none | Path of the image directory, relative to `<data_root>/<datasets_dirname>`. Must exist. Must be relative; an absolute path is an error. Ends in `images` under the canonical layout. |
 | `image_extensions` | no | empty | Which files under `images_subpath` are photographs, comma separated. Empty means every supported image type. |
-| `mask_extensions` | no | empty | Which files are masks. Always kept out of SfM. Must be set when `use_masks = true`: the loader refuses an empty value then, because no file would count as a mask. `example.ini` leaves it empty, which suits only an unmasked run, so set it to the extension your mask files carry (for example `png`) when you turn masking on. |
+| `mask_extensions` | no | empty | Which files are masks. Always kept out of SfM. Must be set when `use_masks = true` reads supplied masks: the loader refuses an empty value then, because no file would count as a mask. Masks the `mask` stage generates are always `.png` and do not need it. `example.ini` leaves it empty, which suits only an unmasked run, so set it to the extension your mask files carry (for example `png`) when you turn masking on. |
 | `use_masks` | no | `false` | Composite each mask into its photograph's alpha channel as a pre-step. Every photograph must have a mask; a partial set is an error. |
 | `mask_variant` | no | empty | Which of a capture's mask sets to read: empty for `<capture>/masks/`, `X` for `<capture>/masks_X/`. A single directory name, never a path (`/` and `..` are refused). Also keys the composite directory, so two variants never share composites. Recorded in the run log's `mask_variant` column and the archived per-run config. Requires the canonical layout; on a legacy capture it is refused rather than left inert. Set with `use_masks = false` it is accepted with a note in the run log. |
 | `masked_images_parent_subpath` | no | `<derived_dirname>/masked` | The PARENT composites are written under; the pipeline appends `<mask_variant>/<capture_rel>` to it (the variant segment only when set). Relative values resolve against `data_root`, not the datasets directory. A path inside `datasets/` is refused, because that tree is input. Replaces `masked_images_subpath`, which named the composite directory itself; that key is refused when non-empty, since renaming it mechanically would move the composites. |
@@ -357,13 +357,30 @@ empty Windows' RAM", for the mechanism and measurements.
 
 | Key | Required | Default | Controls |
 |---|---|---|---|
-| `memory_high` | no | empty | A cgroup v2 `MemoryHigh` for each external stage command (`colmap`, `ns-process-data`, `ns-train`, `ns-export`), for example `8G` or `6000M`: a whole number with an optional `K`, `M`, `G` or `T` suffix (powers of 1024; lowercase is accepted and upper-cased). Below `512M` is refused as a likely typo. Each command is prefixed with `systemd-run --user --scope --quiet -p MemoryHigh=<value>`, so the file cache the command creates is charged to it and evicted at the cap instead of growing the WSL VM. MemoryHigh throttles and never kills. Before the first stage the runner checks that such a scope can be created (`systemd-run --user --scope --quiet -p MemoryHigh=64M true`) and that the user manager delegates the `memory` controller; if not, the run stops with the reason rather than running uncapped. `--dry-run` prints the prefixed commands without that check. The optional `gauss_to_pc` conversion is not wrapped. |
+| `memory_high` | no | empty | A cgroup v2 `MemoryHigh` for each external stage command (samask, `colmap`, `ns-process-data`, `ns-train`, `ns-export`), for example `8G` or `6000M`: a whole number with an optional `K`, `M`, `G` or `T` suffix (powers of 1024; lowercase is accepted and upper-cased). Below `512M` is refused as a likely typo. Each command is prefixed with `systemd-run --user --scope --quiet -p MemoryHigh=<value>`, so the file cache the command creates is charged to it and evicted at the cap instead of growing the WSL VM. MemoryHigh throttles and never kills. Before the first stage the runner checks that such a scope can be created (`systemd-run --user --scope --quiet -p MemoryHigh=64M true`) and that the user manager delegates the `memory` controller; if not, the run stops with the reason rather than running uncapped. `--dry-run` prints the prefixed commands without that check. The optional `gauss_to_pc` conversion is not wrapped. |
 | `process_cpus` | no | empty | A CPU list as `taskset -c` reads it (`0,1`, `0-3`, `0-3,6`). `ns-process-data` (and its ffmpeg downscale) then runs only on those CPUs. Other stages are not affected. Whether the CPUs exist is checked at run start, not at load. |
 
 Any other key in `[host]` is refused, because a misspelled `memory_high` would
 otherwise leave a run uncapped while the config reads as capped. Set values are
 recorded in the archived config's `[run-record]` (`memory_high`, `process_cpus`);
 unset ones are not written there.
+
+### `[mask]`
+
+Optional. Makes the masks as part of the run, by driving a separate `samask`
+checkout (`MASKING.md`, "Generating the masks: the mask stage"). The whole
+section can be absent, and with `object` empty no mask is ever generated.
+
+| Key | Required | Default | Controls |
+|---|---|---|---|
+| `object` | no | empty | What to segment, in English words such as `plant` or `toy figure`: samask's text prompt. Letters, digits, spaces, hyphens and apostrophes; read in lowercase. Acts only with `[dataset] use_masks = true` on a capture that supplies no masks. |
+| `score_thresh` | no | `0.5` | Between 0 and 1. Every detection scoring above it joins the mask, so it decides which objects are kept, not how good the mask is. Tune it per capture. |
+| `device` | no | `cpu` | `cpu` or `cuda`, passed to samask. |
+| `samask_dir` | when generating | empty | The samask checkout, holding `01_segmask_sam3_hq.py`, its own `.venv` and its weights. An absolute path; `~` is allowed. |
+
+Any other key in `[mask]` is refused. A run that names an object records in
+`run-log.csv`'s `note` column what was generated, or why nothing was, and
+`mask_source` (`generated` or `supplied`) in the archived config's `[run-record]`.
 
 ## Validation behaviour
 

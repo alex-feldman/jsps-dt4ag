@@ -1181,7 +1181,7 @@ its default, `auto`, which limits COLMAP's threads to what memory allows
 to unattended runs, but this is where scripted runs hit them. The thread limit
 matters on any machine with many cores and little RAM, not only under WSL2.
 
-That runs four stages in order: COLMAP structure-from-motion, `ns-process-data`,
+That runs four stages in order (five when `[mask] object` asks for masks): COLMAP structure-from-motion, `ns-process-data`,
 `ns-train splatfacto`, and `ns-export gaussian-splat`. It exits non-zero if any
 stage fails, and it verifies the output file rather than trusting a success
 message.
@@ -1492,11 +1492,12 @@ Growing means alive.
 
 ## 7. Where this pipeline starts, and what it does NOT do
 
-**The pipeline starts from an image sequence. Masks are optional. It does not
-decode a movie or generate masks.**
+**The pipeline starts from an image sequence. Masks are optional: supply them,
+or name the object and let the `mask` stage make them. It does not decode a
+movie.**
 
-Its four stages are `colmap`, `process`, `train`, and `export`. When masks are
-enabled, the runner first composites each mask into the corresponding image's
+Its stages are `mask` (only when there are masks to generate), `colmap`,
+`process`, `train`, and `export`. When masks are enabled, the runner first composites each mask into the corresponding image's
 alpha channel. The later stages do not know whether those images were
 photographed individually or extracted from a video.
 
@@ -1505,8 +1506,9 @@ For a video-derived capture, the workflow before the pipeline is:
 ```
 source movie
     -> choose and extract reviewed frames             you, using FFmpeg or another decoder
-    -> optionally make and review masks                samask, a SEPARATE repository
+    -> optionally supply masks you made yourself       any tool
     ----------------------------------------------- the image pipeline starts here
+    -> optionally generate masks                       run_pipeline.py, `mask` stage (drives samask)
     -> optionally composite masks as alpha             run_pipeline.py, pre-step
     -> COLMAP -> ns-process-data -> ns-train -> ns-export
 ```
@@ -1527,9 +1529,10 @@ other one's composites. samask has no variant concept and writes `masks/` by
 default, so generate a variant by passing its `--masks <capture>/masks_<variant>`
 explicitly, or the pipeline will refuse with "no masks_<variant> directory".
 
-Mask generation remains external. It needs the `samask` repository, which at
-the time of writing is **not self-contained**: a fresh clone cannot run it.
-Video decoding and frame sampling are also preparation steps outside this
+To have the pipeline make the masks, set `use_masks = true` and `[mask] object`
+and `samask_dir`: see `MASKING.md`, "Generating the masks: the mask stage". It
+needs a working `samask` checkout, which at the time of writing is private and
+**not self-contained**: a fresh clone cannot run it. Video decoding and frame sampling are also preparation steps outside this
 pipeline; the preceding section gives the verified image-sequence route.
 
 If you already have premade masked images, point `[dataset] images_subpath` at
