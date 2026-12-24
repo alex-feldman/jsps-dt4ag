@@ -3,13 +3,14 @@
 
 Same five stages as ``notebooks/nerfstudio-pipeline-06.ipynb``, no Jupyter:
 
-    0. mask    : samask, only when ``[mask] object`` names something to segment
-                 and the capture supplies no masks
     1. colmap  : ``colmap automatic_reconstructor``
     2. process : ``ns-process-data images --skip-colmap``
     3. train   : ``ns-train <method>``
     4.           latest-checkpoint discovery
     5. export  : ``ns-export <format>``
+
+Before them, a ``mask`` stage runs samask when ``[mask] object`` names something
+to segment and the capture supplies no masks.
 
 Usage, with the reconstruction environment already activated::
 
@@ -1515,8 +1516,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="run_pipeline.py",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            "Run the reconstruction pipeline from the command line: samask "
-            "(when [mask] object asks for masks), COLMAP, "
+            "Run the reconstruction pipeline from the command line: COLMAP, "
             "ns-process-data, ns-train, ns-export. No Jupyter involved."
         ),
         epilog=(
