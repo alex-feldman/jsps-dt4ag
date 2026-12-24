@@ -120,12 +120,6 @@ scripted function and `read_host_memory` is replaced in every runner test, so no
 (`test_run_pipeline.py`, `test_run_collection.py`, `test_plant_catalog.py`)
 replace it too.
 
-`test_notebook_outputs.py` fails if any notebook listed by `git ls-files` has
-stored cell outputs or a non-null execution count, and names the file and cell
-and the `nbstripout` command that fixes it. The check is a pure function over
-a parsed notebook, tested on in-memory dirty and clean notebooks; the
-repository test is skipped outside a git checkout.
-
 Every test is hermetic. Each one builds its own data tree in a
 `tempfile.TemporaryDirectory` and throws it away afterwards.
 
@@ -148,10 +142,6 @@ not part of this stdlib-only suite.
   placeholder; one test asserts that placeholder does **not** exist, so the
   committed example can never be a runnable config by accident.
 - **No network.**
-- **No notebook execution.** `notebooks/nerfstudio-pipeline-06.ipynb` is not
-  imported, executed, or linted here. Note in particular that the image
-  discovery and empty-directory guard live in the notebook, not in
-  `dt4ag_config.py`; the loader does no image counting at all.
 - **No nerfstudio.** `ns-process-data`, `ns-train` and `ns-export` are outside
   the scope of this suite. `test_run_pipeline.py` asserts on the argument
   vectors the runner would execute, and executes none of them.

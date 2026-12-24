@@ -1,7 +1,6 @@
 # Pipeline configuration
 
-Everything the pipeline used to have typed into notebook cells now lives in an
-INI file. `example.ini` is the committed template; it carries neutral
+Every path and parameter of a run lives in an INI file. `example.ini` is the committed template; it carries neutral
 placeholder paths and is not meant to run as-is.
 
 ## Making your own config
@@ -33,7 +32,7 @@ and a `--dry-run` are the full check.
 
 The last command prints every resolved path and setting, or exits non-zero with
 a `CONFIG ERROR:` line naming the offending key and file. Run it before you
-start a reconstruction; it is much cheaper than finding out at cell 39.
+start a reconstruction; it is much cheaper than finding out in the export stage.
 
 Your own configs are yours, and **git already ignores them**. `.gitignore`
 carries `pipeline/configs/*.ini` with `!pipeline/configs/example.ini` as the
@@ -182,7 +181,7 @@ directory inside the capture rather than the capture itself
 
 | Key | Required | Default | Controls |
 |---|---|---|---|
-| `data_root` | yes | none | Root of the working data tree. Absolute, or relative to the config file. Must exist. Replaces the hardcoded `/media/alex/T5Red/DT-data/` and the implicit `Path.cwd().parent` the notebook actually relied on. |
+| `data_root` | yes | none | Root of the working data tree. Absolute, or relative to the config file. Must exist. |
 | `datasets_dirname` | no | `datasets` | Name of the input-images directory under `data_root`. Must exist. |
 | `colmap_dirname` | no | `colmap` | Name of the COLMAP workspace directory. Created on demand. |
 | `outputs_dirname` | no | `outputs` | Name of the nerfstudio output directory. Created on demand. |
@@ -219,11 +218,8 @@ a run used is never a guess. Generating a variant means passing samask's
 `--masks` explicitly (`--masks <capture>/masks_X`): samask has no variant
 concept and defaults to writing `masks/`.
 
-This one key replaces the notebook's `subdir_a_id` through `subdir_d_id` and the
-four substring-matching loops that resolved them, along with both escape
-hatches: the commented-out `subdir_d = subdir_c` line for three-deep
-hierarchies, and the `use_specified_folder_names` block. Any depth of nesting
-now works, because the path is stated rather than searched for.
+Any depth of nesting works, because `images_subpath` states the path rather than
+searching for it.
 
 ### `[run]`
 

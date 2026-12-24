@@ -936,11 +936,6 @@ dependencies = [
     { name = "torchvision", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
 ]
 
-[package.dev-dependencies]
-notebook = [
-    { name = "jupyterlab", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "gsplat", specifier = "==1.4.0", index = "https://docs.gsplat.studio/whl/pt24cu121" },
@@ -950,9 +945,6 @@ requires-dist = [
     { name = "torch", specifier = "==2.4.1", index = "https://download.pytorch.org/whl/cu121" },
     { name = "torchvision", specifier = "==0.19.1", index = "https://download.pytorch.org/whl/cu121" },
 ]
-
-[package.metadata.requires-dev]
-notebook = [{ name = "jupyterlab", specifier = ">=3.3.4" }]
 
 [[package]]
 name = "jupyter-builder"

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Command-line runner for the jsps-dt4ag reconstruction pipeline.
 
-Same five stages as ``notebooks/nerfstudio-pipeline-06.ipynb``, no Jupyter:
+The only supported way to run a reconstruction (``run_collection.py`` calls it
+once per capture). What it does, in order:
 
     1. colmap  : ``colmap automatic_reconstructor``
     2. process : ``ns-process-data images --skip-colmap``
@@ -14,8 +15,7 @@ Usage, with the reconstruction environment already activated::
     conda activate ns-l-oci
     python pipeline/run_pipeline.py --config pipeline/configs/my-run.ini
 
-Configuration comes from the same INI loader the notebook uses
-(``dt4ag_config.py``), so the two cannot drift. Nothing is configured on the
+Configuration comes from the INI loader (``dt4ag_config.py``). Nothing is configured on the
 command line except which stages to run and whether to execute anything at all.
 
 Design rule, inherited from the config loader: **fail loudly**. Every
@@ -176,7 +176,7 @@ def render(command: Sequence[str]) -> str:
 
 
 # --------------------------------------------------------------------------
-# command construction, mirroring the notebook cell for cell
+# command construction
 # --------------------------------------------------------------------------
 
 def sfm_input_path(cfg: Dt4agConfig, workspace: Path) -> Path:
@@ -523,7 +523,7 @@ def export_filename(
     checkpoint_steps: Optional[int] = None,
     trained_eval_token: Optional[str] = None,
 ) -> str:
-    """The notebook's export filename: the run's whole provenance in one name.
+    """The export filename: the run's whole provenance in one name.
 
     ``downscale_factor`` joined the name on 2026-08-17. Without it, the same
     dataset reconstructed at two resolutions produces the same filename twice
@@ -1387,7 +1387,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "Run the reconstruction pipeline from the command line: COLMAP, "
-            "ns-process-data, ns-train, ns-export. No Jupyter involved."
+            "ns-process-data, ns-train, ns-export."
         ),
         epilog=(
             "Examples:\n"

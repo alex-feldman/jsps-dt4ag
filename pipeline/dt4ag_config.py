@@ -1,7 +1,6 @@
 """Configuration loader for the jsps-dt4ag reconstruction pipeline.
 
-Everything the pipeline used to have typed into notebook cells lives in an INI
-file instead. This module reads that file, validates it, and exposes the values
+Every path and parameter of a run lives in an INI file. This module reads that file, validates it, and exposes the values
 as typed attributes.
 
 Why INI and not TOML or YAML: the pipeline environment runs Python 3.10, where
@@ -584,7 +583,7 @@ class Dt4agConfig:
     def resolve_colmap_data_type(self) -> str:
         """Return the ``--data_type`` value for ``colmap automatic_reconstructor``.
 
-        ``auto`` reproduces the notebook's original heuristic: a directory whose
+        ``auto`` is the original directory-name heuristic: a directory whose
         name mentions "frames" came from a video, anything else is treated as
         individual images. Unlike the canonical-layout checks elsewhere in this
         module, which are exact equality against ``images``, this one is a
