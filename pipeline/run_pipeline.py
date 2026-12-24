@@ -223,6 +223,43 @@ def sfm_input_path(cfg: Dt4agConfig, workspace: Path) -> Path:
     return workspace.parent / f"{workspace.name}_sfm-input"
 
 
+def _output_names(cfg: Dt4agConfig, photographs: Sequence[Path]) -> List[Path]:
+    """The mask and composite path of each photograph, relative to its tree.
+
+    Refuses two photographs that share one, such as ``a.jpg`` beside ``a.jpeg``.
+    """
+    names: dict = {}
+    for photograph in photographs:
+        relative = photograph.relative_to(cfg.images_path)
+        name = relative.with_suffix(".png")
+        if name in names:
+            first, second = sorted((names[name].as_posix(), relative.as_posix()))
+            raise StageError(
+                f"{first} and {second} under {cfg.images_path} would share one "
+                f"mask and one composite, {name.as_posix()}, so one would "
+                f"silently replace the other.\n"
+                f"  Rename one, or take it out of the capture."
+            )
+        names[name] = relative
+    return list(names)
+
+
+def _refuse_outputs_in_inputs(cfg: Dt4agConfig, outputs: Sequence[Path]) -> None:
+    """Refuse, before anything is written or removed, an output that leads into the input.
+
+    The config check covers the output roots; a symlink further down, such as a
+    linked camera folder, shows only per file.
+    """
+    for output in outputs:
+        if cfg.is_input(output):
+            raise StageError(
+                f"{output} leads to {output.resolve()}, inside the input the "
+                f"pipeline never writes to.\n"
+                f"  Remove the symlink on the way there, or point the outputs "
+                f"elsewhere in {cfg.source}."
+            )
+
+
 def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
     """Composite each mask into its photograph's alpha channel, once, up front.
 
@@ -252,6 +289,10 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
     if not photographs:
         raise StageError(f"no photographs under {cfg.images_path} to composite.")
 
+    names = _output_names(cfg, photographs)
+    _refuse_outputs_in_inputs(
+        cfg, [cfg.masked_images_path, *(cfg.masked_images_path / n for n in names)])
+
     missing = [p for p in photographs if cfg.mask_for(p) is None]
     if missing:
         shown = ", ".join(p.name for p in missing[:3])
@@ -270,12 +311,13 @@ def composite_masked_images(cfg: Dt4agConfig) -> List[str]:
             f"use_masks = false to reconstruct the full scene."
         )
 
-    expected = {
-        (p.relative_to(cfg.images_path).with_suffix(".png"))
-        for p in photographs
-    }
+    expected = set(names)
     present = set()
     if cfg.masked_images_path.is_dir():
+        # A killed compositor leaves its temporary file behind, and SfM takes
+        # every file in this directory.
+        for leftover in cfg.masked_images_path.rglob("*.png.part"):
+            leftover.unlink()
         present = {
             q.relative_to(cfg.masked_images_path)
             for q in cfg.masked_images_path.rglob("*.png")
@@ -379,7 +421,7 @@ def samask_command(cfg: Dt4agConfig, photographs: Sequence[Path]) -> List[str]:
         "--images", str(cfg.images_path),
         "--masks", str(cfg.masks_path),
         "--prompt", cfg.mask_object,
-        "--score-thresh", f"{cfg.mask_score_thresh:g}",
+        "--score-thresh", str(cfg.mask_score_thresh),
         "--device", cfg.mask_device,
         "--image-extensions", ",".join(sorted({p.suffix.lower() for p in photographs})),
         "--preview-dir", str(root / "preview"),
@@ -431,6 +473,12 @@ def generate_masks(cfg: Dt4agConfig, dry_run: bool) -> List[str]:
     the settings (``dt4ag_config._generated_set_name``), so sets never mix.
     """
     photographs = _photographs(cfg)
+    names = _output_names(cfg, photographs)
+    root = cfg.generated_masks_root
+    _refuse_outputs_in_inputs(cfg, [
+        cfg.masks_path, root / "preview", root / "logs", cfg.masked_images_path,
+        *(tree / n for tree in (cfg.masks_path, cfg.masked_images_path) for n in names),
+    ])
     missing = photographs_without_mask(cfg, photographs)
     if not missing:
         return [f"generated masks   : {len(photographs)} already at {cfg.masks_path}, reused"]

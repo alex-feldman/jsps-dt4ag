@@ -139,6 +139,25 @@ class FixtureCase(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
+# two inputs, one output name
+# --------------------------------------------------------------------------
+
+class TestSharedOutputName(FixtureCase):
+    def test_the_second_photograph_fails_and_does_not_overwrite_the_first(self):
+        from PIL import Image
+
+        self.fixture.add_image("a.jpeg", size=(8, 6))
+        self.fixture.add_image("a.jpg", size=(8, 6))
+        Image.new("RGB", (8, 6), (250, 0, 0)).save(self.fixture.images / "a.jpg")
+        self.fixture.add_mask("a.png")
+        code, out = self.fixture.run()
+        self.assertEqual(code, rmb.EXIT_FAILURES)
+        self.assertIn("SAME OUTPUT NAME: a.jpg", out)
+        with Image.open(self.fixture.output / "a.png") as composite:
+            self.assertLess(composite.getpixel((0, 0))[0], 100)  # a.jpeg, the blue one
+
+
+# --------------------------------------------------------------------------
 # layout detection
 # --------------------------------------------------------------------------
 

@@ -27,6 +27,17 @@ Dates are the tag date, not the commit date, where they differ.
   `--stage mask` makes the masks alone. A run with nothing to generate has the same four stages,
   commands and numbering as before. Documented in `pipeline/MASKING.md`.
 
+### Fixed
+
+- Composite and generated-mask destinations are checked after following `..` and symlinks, so a
+  `derived_dirname` or a linked folder that leads into `datasets/` or the capture's images is refused
+  before anything is written or removed. The check on composites used to compare spellings only.
+- A run killed while compositing no longer leaves a half-written PNG that the next run reuses: each
+  composite is written under another name and then renamed. A composite already cut off by an earlier
+  version is not detected, so delete that capture's `derived/masked/` directory after such a run.
+- Two photographs that would share one mask and composite name, such as `a.jpg` beside `a.jpeg`, are
+  refused when masks are in use. One composite used to overwrite the other without a message.
+
 ### Changed
 
 - Rescoped the roadmap (2026-11-12). v0.3.0 is now "runs you can trust and account for": it adds a

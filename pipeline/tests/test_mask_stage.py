@@ -7,9 +7,11 @@ Compositing needs Pillow and is replaced by a recorder. No GPU, no model.
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -51,6 +53,26 @@ for photo in sorted(Path(a.images).rglob("*.jpg")):
 sys.exit(failed)
 '''
 
+#: Runs the real compositor, but dies halfway through writing the second PNG.
+#: ``os._exit`` skips every handler and ``finally``, as a killed process does.
+KILLED_COMPOSITOR = '''
+import io, os, runpy, sys
+from PIL import Image
+real, written = Image.Image.save, []
+def save(self, target, format=None, **options):
+    written.append(target)
+    if len(written) < 2:
+        return real(self, target, format, **options)
+    whole = io.BytesIO()
+    real(self, whole, "PNG", **options)
+    with open(target, "wb") as handle:
+        handle.write(whole.getvalue()[: len(whole.getvalue()) // 2])
+    os._exit(137)
+Image.Image.save = save
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
 
 class MaskStageCase(unittest.TestCase):
     def setUp(self):
@@ -72,12 +94,13 @@ class MaskStageCase(unittest.TestCase):
         path.write_bytes(data)
 
     def config(self, mask="object = Toy  Figure\nsamask_dir = {samask}", dataset="use_masks = true",
-               images="plants/p1/images"):
+               images="plants/p1/images", paths=""):
         path = self.root / "run.ini"
         section = "" if mask is None else "\n[mask]\n" + mask.format(samask=self.samask) + "\n"
         path.write_text(CONFIG_TEMPLATE.format(
             data_root=self.root, images_subpath=images, dataset_extra=dataset, extra_args="",
-            skip_colmap="true", train_extra="", host_section=section), encoding="utf-8")
+            skip_colmap="true", train_extra="", host_section=section
+        ).replace("[paths]\n", "[paths]\n" + paths + "\n"), encoding="utf-8")
         return load_config(path)
 
     def calls(self):
@@ -275,6 +298,130 @@ class TestStageSelection(MaskStageCase):
         run_collection.prepare(capture, base, self.root, "root")
         self.assertIsNone(capture.problem)
         self.assertEqual({p.suffix for p in capture.inputs}, {".jpg"})
+
+
+class TestOutputsStayOutOfTheInputs(MaskStageCase):
+    """``..`` and symlinks are followed before an output is written or removed."""
+
+    SUPPLIED = "use_masks = true\nmask_extensions = png"
+
+    def test_a_derived_dirname_that_climbs_into_datasets_is_refused(self):
+        with self.assertRaisesRegex(ConfigError, "inside the datasets directory"):
+            self.config(paths="derived_dirname = derived/../datasets")
+
+    def test_a_derived_symlink_into_datasets_is_refused(self):
+        (self.root / "derived").symlink_to(self.root / "datasets")
+        with self.assertRaisesRegex(ConfigError, "inside the datasets directory"):
+            self.config()
+
+    def test_composites_of_supplied_masks_are_held_to_the_same_rule(self):
+        self.write(self.capture / "masks/cam1/a.png")
+        with self.assertRaisesRegex(ConfigError, "inside the datasets directory"):
+            self.config(dataset=self.SUPPLIED + "\nmasked_images_parent_subpath = derived/../datasets/x")
+
+    def test_outputs_in_images_that_datasets_only_links_to_are_refused(self):
+        elsewhere = self.root / "drive"
+        (self.root / "datasets/plants").rename(elsewhere)
+        (self.root / "datasets/plants").symlink_to(elsewhere)
+        with self.assertRaisesRegex(ConfigError, "inside the datasets directory"):
+            self.config(paths="derived_dirname = drive/p1/images/derived")
+
+    def test_a_linked_camera_folder_stops_the_mask_stage_before_it_touches_anything(self):
+        cfg = self.config(dataset=self.SUPPLIED)  # so the .png planted below is no photograph
+        cfg.masks_path.mkdir(parents=True)
+        (cfg.masks_path / "cam1").symlink_to(self.capture / "images/cam1")
+        already_there = self.capture / "images/cam1/a.png"
+        self.write(already_there, b"the operator's own file")
+        with self.assertRaisesRegex(StageError, "inside the input"):
+            self.generate(cfg)
+        self.assertEqual(already_there.read_bytes(), b"the operator's own file")
+        self.assertEqual(self.calls(), [])
+
+    def test_a_linked_camera_folder_stops_compositing(self):
+        self.write(self.capture / "masks/cam1/a.png")
+        self.write(self.capture / "masks/cam2/b.png")
+        cfg = self.config(dataset=self.SUPPLIED)
+        cfg.masked_images_path.mkdir(parents=True)
+        (cfg.masked_images_path / "cam1").symlink_to(self.capture / "images/cam1")
+        with mock.patch.object(run_pipeline, "run_command") as run, \
+                self.assertRaisesRegex(StageError, "inside the input"):
+            run_pipeline.composite_masked_images(cfg)
+        run.assert_not_called()
+
+
+@unittest.skipIf(importlib.util.find_spec("PIL") is None, "Pillow is not installed")
+class TestKilledWhileCompositing(MaskStageCase):
+    def test_the_retry_does_not_reuse_a_half_written_composite(self):
+        from PIL import Image
+
+        for relative in ("cam1/a", "cam2/b"):
+            Image.effect_noise((64, 64), 60).convert("RGB").save(self.capture / f"images/{relative}.jpg")
+            mask = self.capture / f"masks/{relative}.png"
+            mask.parent.mkdir(parents=True)
+            Image.new("L", (64, 64), 255).save(mask)
+        cfg = self.config(dataset="use_masks = true\nmask_extensions = png")
+        script = PIPELINE_DIR / "scripts" / "rgb-mask" / "rgb-mask-batch.py"
+        killed = subprocess.run(
+            [sys.executable, "-c", KILLED_COMPOSITOR, str(script), "--images", str(cfg.images_path),
+             "--masks", str(cfg.masks_path), "--output", str(cfg.masked_images_path)],
+            capture_output=True)
+        self.assertEqual(killed.returncode, 137, killed.stderr)
+
+        with redirect_stdout(io.StringIO()):
+            run_pipeline.composite_masked_images(cfg)
+
+        for relative in ("cam1/a.png", "cam2/b.png"):
+            with Image.open(cfg.masked_images_path / relative) as composite:
+                composite.load()
+        left = sorted(p.relative_to(cfg.masked_images_path).as_posix()
+                      for p in cfg.masked_images_path.rglob("*") if p.is_file())
+        self.assertEqual(left, ["cam1/a.png", "cam2/b.png"])
+
+    def test_a_leftover_from_a_photograph_since_removed_never_reaches_sfm(self):
+        self.write(self.capture / "masks/cam1/a.png")
+        self.write(self.capture / "masks/cam2/b.png")
+        cfg = self.config(dataset="use_masks = true\nmask_extensions = png")
+        for name in ("cam1/a.png", "cam2/b.png", "cam2/gone.png.part"):
+            self.write(cfg.masked_images_path / name)
+        self.assertIn("reused", run_pipeline.composite_masked_images(cfg)[0])
+        self.assertFalse((cfg.masked_images_path / "cam2/gone.png.part").exists())
+
+
+class TestSameStemPhotographs(MaskStageCase):
+    """``a.jpg`` and ``a.jpeg`` would share one mask and one composite."""
+
+    NAMED = r"cam1/a\.jpeg and cam1/a\.jpg"
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.capture / "images/cam1/a.jpeg")
+
+    def test_refused_before_samask_runs(self):
+        with self.assertRaisesRegex(StageError, self.NAMED):
+            self.generate(self.config())
+        self.assertEqual(self.calls(), [])
+
+    def test_refused_before_supplied_masks_are_composited(self):
+        self.write(self.capture / "masks/cam1/a.png")
+        self.write(self.capture / "masks/cam2/b.png")
+        cfg = self.config(dataset="use_masks = true\nmask_extensions = png")
+        with mock.patch.object(run_pipeline, "run_command") as run, \
+                self.assertRaisesRegex(StageError, self.NAMED):
+            run_pipeline.composite_masked_images(cfg)
+        run.assert_not_called()
+
+
+class TestNearbyThresholds(MaskStageCase):
+    def test_each_keeps_its_own_value_command_and_directory(self):
+        found = []
+        for text in ("0.5000001", "0.5000002"):
+            cfg = self.config("object = plant\nsamask_dir = {samask}\nscore_thresh = " + text)
+            command = run_pipeline.samask_command(cfg, run_pipeline._photographs(cfg))
+            self.assertEqual(command[command.index("--score-thresh") + 1], text)
+            self.assertIn(f"-t{text}-", str(cfg.masks_path))
+            self.assertIn(f"score_thresh = {text},", cfg.notes[0])
+            found.append((cfg.masks_path, cfg.masked_images_path))
+        self.assertEqual(len(set(found)), 2)
 
 
 if __name__ == "__main__":
