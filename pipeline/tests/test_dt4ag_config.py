@@ -248,7 +248,7 @@ class TestHappyPath(TempDirTestCase):
 
 class TestDerivedPaths(TempDirTestCase):
 
-    def test_colmap_workspace_and_output_dir_land_where_the_notebook_expects(self):
+    def test_colmap_workspace_and_output_dir_are_keyed_by_capture_and_run_id(self):
         fixture = ConfigFixture(self.tmp, images_subpath="scene-01/capture-a/images")
         cfg = fixture.load()
         run_id = "run_260807-01-312"
@@ -1554,7 +1554,7 @@ class TestNestedImageLayout(TempDirTestCase):
 
     IMPORTANT for future readers: the buggy guard is NOT in ``dt4ag_config``.
     That module does no image discovery and no image counting of any kind; the
-    guard lives in the pipeline notebook. The loader is not responsible for the
+    guard lived in the notebook removed after v0.3.0-alpha.16. The loader is not responsible for the
     defect and there is no loader code here to fix. What these tests pin is that
     the loader accepts the nested layout, plus a flat-versus-recursive
     demonstration that keeps the defect documented and executable next to the
@@ -1713,7 +1713,7 @@ class TestPublicSurface(unittest.TestCase):
 
     Note a known inconsistency, asserted here as it currently stands rather than
     as it arguably should be: ``find_config`` is documented in the module
-    docstring, used by ``_main``, and imported by the notebook, yet it is absent
+    docstring, used by ``_main``, and imported by the runner, yet it is absent
     from ``__all__``. This test records the present behaviour so the gap cannot
     drift silently. Fixing ``__all__`` is a change to the module, not to this
     test; whoever makes it should update the second assertion below.

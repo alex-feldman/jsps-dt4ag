@@ -34,11 +34,6 @@ dependencies = [
 # splatfacto does not use it. Verified: nerfstudio.models.splatfacto imports and
 # rasterizes with no tinycudann installed and no compiler on PATH.
 
-[dependency-groups]
-# Optional: only for pipeline/notebooks/. `uv sync` does not install it.
-# Install with: uv sync --group notebook
-notebook = ["jupyterlab>=3.3.4"]
-
 [tool.uv]
 # cp310 + linux_x86_64 is the only platform the prebuilt gsplat wheel exists
 # for, so the lock is resolved for that platform only.

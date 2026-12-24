@@ -28,9 +28,8 @@ unversioned on a removable drive.
 
 | Path | What it is |
 |---|---|
-| `notebooks/nerfstudio-pipeline-06.ipynb` | The same four stages, interactively. Kernel `dt4ag-uv`, the SAME uv environment the CLI uses. Kept for exploration; `run_pipeline.py` is the supported path. |
-| `run_pipeline.py` | The same pipeline as a command-line runner, no Jupyter. See "The runner's options" below. |
-| `dt4ag_config.py` | The INI config loader both of the above read, so they cannot drift. |
+| `run_pipeline.py` | The pipeline: every reconstruction goes through this command. `run_collection.py` calls it once per capture. See "The runner's options" below. |
+| `dt4ag_config.py` | The INI config loader the runner and the helper tools read, so they cannot drift. |
 | `colmap_threads.py` | Chooses COLMAP's `--num_threads` from the memory available just before the `colmap` stage (`[colmap] num_threads = auto`, the default). Its measured per-thread constants (COLMAP 3.12.0) are kept together at the top. See QUICKSTART, "COLMAP threads and memory". |
 | `windows_host.py` | Reads Windows' available RAM and commit headroom from inside WSL2 through `powershell.exe`, and holds `wsl-guard.py`'s default thresholds. Shared by `wsl-guard.py` and `colmap_threads.py`. |
 | `scripts/organ-analysis/` | Experimental separate CPU command for per-leaf point labels and a provisional skeleton from an existing model/cameras/masks. Includes a source/provenance bundle and offline viewer; see its README for the explicit JSON config. Also holds a memory-lean 3D clustering command that splits an export showing several separate objects into per-object derivative PLYs from an explicit selection, a packaging command that turns a reviewed result into a versioned, relocatable folder with a validator, single-part export and an offline selection viewer, and an orientation command that estimates the scene up (soil plane first, camera mean image-up as fallback), per-object vertical axes and the vertical-stacking assignment of detached clusters. Opt-in skeleton analysis consumes recorded orientation, reports base/apex candidates, and refuses ambiguous automatic choices while preserving explicit apex overrides. A separate partial semantic package preserves source bytes and saved opaque identities, with queries that distinguish geometric candidates from accepted topology. Frame-calibration commands record an upright, metric object frame (orientation-stage up and origin, scale from ruler marks clicked in an offline HTML tool) and transform whole splat exports into it, optionally with a display-only SuperSplat copy. |
@@ -57,11 +56,10 @@ unversioned on a removable drive.
 
 ## What is deliberately not here
 
-- **Notebooks `01` to `05`.** The notebook file is one pipeline in six
-  copy-and-modify generations, not six stages of a run. `06` is the only one
-  that reflects current practice. The earlier five still exist on the source
-  drive and are not included, both to keep this commit readable and because two
-  of them exceed 5 MB.
+- **The Jupyter notebook.** `notebooks/nerfstudio-pipeline-06.ipynb` and its
+  kernelspecs were the interactive route until they were removed after
+  `v0.3.0-alpha.16`; that tag still holds them. The notebook had no masking,
+  checkpoint or evaluation-split support and no tests of its own.
 - **The data.** Roughly 99 GB of datasets, COLMAP workspaces and nerfstudio
   outputs, plus archived runs. It is excluded by `.gitignore` and needs a
   separate home, most likely a dataset DOI.
@@ -85,14 +83,12 @@ and what to check afterwards.
 This file describes what is *in* this directory and how the runner behaves. It
 deliberately carries no install steps.
 
-Everything the notebook used to have typed into cells now comes from an INI
-file; see `configs/README.md`. Real run configs are gitignored because they
+Every path and parameter of a run comes from an INI file; see `configs/README.md`. Real run configs are gitignored because they
 carry real dataset names and paths.
 
 ## The runner's options
 
-`run_pipeline.py` runs the same four stages as the notebook, reading the same
-INI file through the same loader, with no Jupyter and no kernel involved:
+`run_pipeline.py` runs the four stages from one INI file:
 
 ```bash
 uv run python pipeline/run_pipeline.py --config pipeline/configs/my-run.ini
@@ -141,12 +137,6 @@ loader. Run directories predating the training this invocation performed are
 also refused, so a failed training run cannot be papered over by exporting an
 earlier one.
 
-**Commit the notebook with its cell outputs cleared.** Executed cells store
-real dataset paths inside the `.ipynb`; `tests/test_notebook_outputs.py` fails
-the build if any tracked `.ipynb` has stored outputs or an execution count. To clear them, run
-`nbstripout NOTEBOOK` (`pip install nbstripout`, optional) or
-`jupyter nbconvert --clear-output --inplace NOTEBOOK`.
-
 ## Settings for a test run
 
 **When you are testing the pipeline rather than producing a result, use
@@ -177,8 +167,6 @@ Two caveats worth knowing rather than rediscovering:
 
 ## Known gaps
 
-- **The notebook carries scratch cells** (repeated `!ls` variations) and an
-  empty `TODO` cell in the middle of the pipeline.
 - **The masking script fails silently.** See `scripts/rgb-mask/README.md`.
 - **No `CITATION.cff` file yet**, and no evaluation step: the pipeline ends
   at export. (`ns-eval` has to be run by hand.)

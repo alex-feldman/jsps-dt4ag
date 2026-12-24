@@ -26,6 +26,13 @@ Dates are the tag date, not the commit date, where they differ.
   and selections, v0.6.0 an outside install (Linux or WSL2). Native Windows moves to future work, and
   direct video-file ingestion becomes a non-goal. `docs/v0.3.0-release-plan.md` follows.
 
+### Removed
+
+- The Jupyter notebook route: `pipeline/notebooks/`, the kernelspecs in `pipeline/kernels/`, the
+  `notebook` dependency group (`uv sync --group notebook` no longer exists), its docs in QUICKSTART and
+  `pipeline/README.md`, and the check for stored notebook outputs. `run_pipeline.py` is the only entry
+  point; `run_collection.py` calls it once per capture. The notebook stays in the `v0.3.0-alpha.16` tag.
+
 ## [0.3.0-alpha.16] - 2026-11-12
 
 ### Added

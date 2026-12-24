@@ -1,7 +1,7 @@
 # Quickstart
 
 Run the reconstruction pipeline from a set of photos to an exported Gaussian
-splat. No Jupyter required.
+splat.
 
 This pipeline is **object-agnostic**: it reconstructs arbitrary scenes and
 objects and contains no subject-specific logic.
@@ -1723,33 +1723,10 @@ that interpreter before starting. On Ubuntu a bare `python` may not exist at
 all (`Command 'python' not found`); the fix is the same, not
 `apt install python-is-python3`.
 
-**Running the notebook and COLMAP is not found, but it works in your shell**
-A Jupyter kernelspec activates nothing and inherits only the environment it is
-given, so the COLMAP prefix has to be written into the kernelspec's own `PATH`.
-See `pipeline/kernels/README.md`. Or use `run_pipeline.py` instead, which is the
-supported path.
-
 **No images found, but the directory clearly has images**
 Images may be nested one directory per camera. The check is recursive; if this
 still happens, verify `images_subpath` resolves by running the config validator
 in step 1.
-
-## The notebook
-
-`notebooks/nerfstudio-pipeline-06.ipynb` runs the same stages interactively and
-reads the same config file. **It now runs on the SAME uv environment as the CLI**,
-via the `dt4ag-uv` kernel, so there is one dependency set and no torch-version
-split between the two paths.
-
-Install the kernel from `pipeline/kernels/kernel-uv.json.example`; see that
-directory's README. The kernel carries the COLMAP prefix's `bin/` on its own
-`PATH`, because a Jupyter kernelspec does not activate anything and inherits
-only what it is given. **The notebook path has not been run on a clean machine**,
-unlike the command line, so treat the kernelspec as unverified.
-
-**For anything repeatable, prefer `run_pipeline.py`.** It is diffable, testable,
-runs headless, exits non-zero on failure, and verifies its own output. The
-notebook is kept for exploration, and retiring it is the intended direction.
 
 ## Tests
 

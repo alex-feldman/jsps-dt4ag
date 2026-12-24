@@ -1,7 +1,7 @@
 # rgb-mask
 
 Applies a pre-made mask to an RGB image as an alpha channel, producing the
-masked images the reconstruction notebook consumes. Masks themselves come from
+masked images the reconstruction pipeline consumes. Masks themselves come from
 SAM, via the separate `samask` repository, not from here.
 
 - `rgb-mask.py` operates on a single image.
