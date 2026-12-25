@@ -16,6 +16,11 @@ Dates are the tag date, not the commit date, where they differ.
 
 ## [Unreleased]
 
+### Added
+
+- `CITATION.cff`, so GitHub offers "Cite this repository". The ORCID and DOI are marked placeholders, and
+  the copyright holder is marked as not yet confirmed.
+
 ### Changed
 
 - Rescoped the roadmap (2026-11-12). v0.3.0 is now "runs you can trust and account for": it adds a
