@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "jsps-dt4ag: a photographs-to-Gaussian-splat reconstruction pipeline for plant phenotyping"
+abstract: >-
+  A reproducible pipeline that reconstructs time-series 3D plant structure from
+  ordinary photographs, combining structure-from-motion (COLMAP) with 3D
+  Gaussian Splatting (nerfstudio splatfacto). The reconstruction stages are
+  object-agnostic; optional post-processing is plant-specific.
+type: software
+# PLACEHOLDER (copyright holder): not yet confirmed. LICENSE currently names
+# Alexander Feldman. Confirm the holder, and update LICENSE if it differs,
+# before removing this comment. The authors below are a separate question.
+authors:
+  - given-names: Alexander
+    family-names: Feldman
+    affiliation: "Kyushu University"
+    # PLACEHOLDER (ORCID): uncomment and fill in.
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+repository-code: "https://github.com/alex-feldman/jsps-dt4ag"
+license: MIT
+keywords:
+  - plant phenotyping
+  - 3D reconstruction
+  - Gaussian splatting
+  - structure from motion
+  - digital twin
+# version and date-released are left out: cite the release tag you used.
+# PLACEHOLDER (DOI): uncomment when a DOI has been minted.
+# doi: "10.5281/zenodo.XXXXXXX"

@@ -235,7 +235,7 @@ traceable to the same source, and both run and record correctly.
 - [ ] The install path and one capture run are verified by someone other than the author, following
       the documentation without help
 - [x] LICENSE present
-- [ ] CITATION.cff present
+- [x] CITATION.cff present (ORCID, DOI and copyright-holder placeholders still open)
 
 **Acceptance:** a collaborator can install it, run it on their own capture, and cite it.
 
